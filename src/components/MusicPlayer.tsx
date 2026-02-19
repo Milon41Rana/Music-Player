@@ -7,11 +7,16 @@ import PlayerControls from '@/components/PlayerControls';
 import Playlist from '@/components/Playlist';
 import { Card, CardContent } from '@/components/ui/card';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
+import MusicPlayerSkeleton from './MusicPlayerSkeleton';
 
 export default function MusicPlayer() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const playerState = useMusicPlayer(audioRef);
   const albumArt = PlaceHolderImages.find(p => p.id === 'album-art-placeholder');
+
+  if (playerState.isLoading) {
+    return <MusicPlayerSkeleton />;
+  }
 
   return (
     <>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, type RefObject } from 'react';
 import type { Track, LoopMode } from '@/lib/types';
+import { addTracksToDB, getTracksFromDB, deleteTrackFromDB } from '@/lib/db';
 
 const getFromStorage = <T>(key: string, defaultValue: T): T => {
   if (typeof window === 'undefined') return defaultValue;
@@ -25,6 +26,7 @@ const setToStorage = <T>(key: string, value: T) => {
 
 export const useMusicPlayer = (audioRef: RefObject<HTMLAudioElement>) => {
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [currentTrackIndex, setCurrentTrackIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolumeState] = useState(() => getFromStorage('music-player-volume', 0.5));
@@ -33,6 +35,16 @@ export const useMusicPlayer = (audioRef: RefObject<HTMLAudioElement>) => {
   const [shuffledIndices, setShuffledIndices] = useState<number[]>([]);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  useEffect(() => {
+    const loadTracks = async () => {
+      setIsLoading(true);
+      const dbTracks = await getTracksFromDB();
+      setTracks(dbTracks);
+      setIsLoading(false);
+    };
+    loadTracks();
+  }, []);
 
   const currentTrack = useMemo(() => {
     if (currentTrackIndex === null) return null;
@@ -186,7 +198,7 @@ export const useMusicPlayer = (audioRef: RefObject<HTMLAudioElement>) => {
     setIsShuffled(prev => !prev);
   }, []);
 
-  const addTracks = useCallback((files: FileList) => {
+  const addTracks = useCallback(async (files: FileList) => {
     const newTracks: Track[] = Array.from(files)
       .filter(file => file.type.startsWith('audio/'))
       .map(file => ({
@@ -195,22 +207,27 @@ export const useMusicPlayer = (audioRef: RefObject<HTMLAudioElement>) => {
         name: file.name.replace(/\.[^/.]+$/, ""),
         url: URL.createObjectURL(file),
       }));
-    setTracks(prev => [...prev, ...newTracks]);
+    
+    if (newTracks.length > 0) {
+      await addTracksToDB(newTracks);
+      setTracks(prev => [...prev, ...newTracks]);
+    }
   }, []);
 
-  const removeTrack = useCallback((trackId: string) => {
+  const removeTrack = useCallback(async (trackId: string) => {
+    const trackToRemove = tracks.find(t => t.id === trackId);
+    if (!trackToRemove) return;
+
     if (currentTrack?.id === trackId) {
       setIsPlaying(false);
       setCurrentTrackIndex(null);
     }
-    setTracks(prevTracks => prevTracks.filter(track => {
-      if (track.id === trackId) {
-        URL.revokeObjectURL(track.url);
-        return false;
-      }
-      return true;
-    }));
-  }, [currentTrack]);
+    
+    await deleteTrackFromDB(trackId);
+    URL.revokeObjectURL(trackToRemove.url);
+    setTracks(prev => prev.filter(t => t.id !== trackId));
+
+  }, [currentTrack, tracks]);
 
   return {
     tracks,
@@ -221,6 +238,7 @@ export const useMusicPlayer = (audioRef: RefObject<HTMLAudioElement>) => {
     currentTime,
     duration,
     volume,
+    isLoading,
     playPause,
     playTrack,
     playNext,
